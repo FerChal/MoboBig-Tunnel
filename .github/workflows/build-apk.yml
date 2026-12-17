@@ -1,0 +1,100 @@
+
+name: Build MoboBig Tunnel APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract project ZIP
+        run: |
+          unzip -q MoboBig-Tunnel-fixed.zip -d source
+          test -f source/MoboBig-Tunnel/pubspec.yaml
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Generate Gradle wrapper
+        working-directory: source/MoboBig-Tunnel/android
+        run: gradle wrapper --gradle-version 8.13 --distribution-type all
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+
+      - name: Build Psiphon
+        working-directory: source/MoboBig-Tunnel
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: bash scripts/build_psiphon.sh
+
+      - name: Download Tor
+        working-directory: source/MoboBig-Tunnel
+        run: bash scripts/fetch_tor.sh
+
+      - name: Build Xray
+        working-directory: source/MoboBig-Tunnel
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: bash scripts/build_xray.sh
+
+      - name: Download routing data
+        working-directory: source/MoboBig-Tunnel
+        run: bash scripts/fetch_geo.sh
+
+      - name: Prepare worker
+        working-directory: source/MoboBig-Tunnel/worker
+        run: |
+          npm install --no-package-lock --no-audit --no-fund
+          npm run minify
+
+      - name: Download Tor bridges
+        working-directory: source/MoboBig-Tunnel
+        run: bash scripts/fetch_tor_bridges.sh
+
+      - name: Flutter dependencies
+        working-directory: source/MoboBig-Tunnel
+        run: flutter pub get
+
+      - name: Build APK
+        working-directory: source/MoboBig-Tunnel
+        run: flutter build apk --debug --no-pub
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoboBig-Tunnel-APK
+          path: source/MoboBig-Tunnel/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
